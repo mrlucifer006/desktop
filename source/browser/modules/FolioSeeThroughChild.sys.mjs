@@ -3,7 +3,7 @@
    (idea from the Transparent Zen add-on, MIT: github.com/frostybiscuit/transparent-zen; this is our own small version).
    Inline !important styles are used because they beat every site rule and Dark Reader's. */
 const PREF = "folio.seethrough.active"; // effective state (OS can blur AND the user wants it), set by folio-seethrough.js
-const SKIP_HOSTS = ["web.whatsapp.com"]; // themed by the built-in site skin
+const SKIP_HOSTS = ["web.whatsapp.com", "amazon.in", "www.amazon.in"];
 
 export class FolioSeeThroughChild extends JSWindowActorChild {
   #on = false;
@@ -50,7 +50,11 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
         for (const m of list) {
           if (this.#overflow || !this.#hasBase) break;
           // A class/style change can repaint an element (Gmail swaps classes on scroll): re-check it like a new one.
-          if (m.type === "attributes" && m.target.nodeType === 1 && !m.target.hasAttribute("data-folio-see")) this.#added.add(m.target);
+          if (m.type === "attributes" && m.target.nodeType === 1) {
+            if (m.target.hasAttribute("data-folio-see")) {
+              if (FolioSeeThroughChild.#isPlayer(m.target)) FolioSeeThroughChild.#restoreSurface(m.target);
+            } else this.#added.add(m.target);
+          }
           for (const n of m.addedNodes) {
             if (n.nodeType === 1) this.#added.add(n);
             // Busy pages add hundreds of nodes a second: keep the first 300, never fall back to a full 4000-element pass.
@@ -67,7 +71,7 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
         }
         this.#queue();
       });
-      this.#obs.observe(this.document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+      this.#obs.observe(this.document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "role", "popover", "open", "aria-expanded"] });
     } else {
       this.#stop();
       this.#restore();
@@ -84,9 +88,25 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     this.#timer = this.contentWindow.setTimeout(() => { this.#timer = 0; this.#scan(); }, 400);
   }
 
+  static #original = new WeakMap();
+  static #remember(el) {
+    if (this.#original.has(el)) return;
+    this.#original.set(el, ["background-color", "backdrop-filter", "box-shadow"].map(key =>
+      [key, el.style.getPropertyValue(key), el.style.getPropertyPriority(key)]));
+  }
+
+  static #restoreSurface(el) {
+    const saved = this.#original.get(el);
+    if (!saved) return;
+    this.#original.delete(el);
+    el.removeAttribute("data-folio-see");
+    for (const [key, value, priority] of saved) el.style.setProperty(key, value, priority);
+  }
+
   static #clear(el) {
+    this.#remember(el);
     el.style.setProperty("background-color", "transparent", "important");
-    el.style.setProperty("background-image", "none", "important");
+
     // A page's own frosted glass (backdrop-filter) over a cleared box tries to blur the desktop through the window and
     // flickers (2026-12-16, Sammy: Folio stats cards). Folio's glass already does that job. #restore puts it back.
     try { if (el.ownerDocument.defaultView.getComputedStyle(el).backdropFilter !== "none") el.style.setProperty("backdrop-filter", "none", "important"); } catch (e) {}
@@ -172,7 +192,8 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
           if (++n > 500) break;
           const cs = win.getComputedStyle(el);
           if (cs.display === "none") continue;
-          if (!el.hasAttribute("data-folio-see") && cs.position !== "fixed" && this.#big(el, win) && !FolioSeeThroughChild.#isPlayer(el)) {
+          if (el.hasAttribute("data-folio-see") && FolioSeeThroughChild.#isPlayer(el)) FolioSeeThroughChild.#restoreSurface(el);
+          if (!el.hasAttribute("data-folio-see") && cs.backgroundImage === "none" && cs.position !== "fixed" && this.#big(el, win) && !FolioSeeThroughChild.#isPlayer(el)) {
             const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor);
             const parts = m ? m[1].split(",") : [];
             const alpha = m ? (parts.length > 3 ? parseFloat(parts[3]) : 1) : 0;
@@ -205,7 +226,10 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     for (const root of roots) {
     const w = doc.createTreeWalker(root, 1);
     for (let el = root === doc.body ? w.nextNode() : root; el && n < cap; el = w.nextNode(), n++) {
-      if (el.hasAttribute("data-folio-see")) continue;
+      if (el.hasAttribute("data-folio-see")) {
+        if (C.#isPlayer(el)) C.#restoreSurface(el);
+        continue;
+      }
       const cs = win.getComputedStyle(el);
       const a = C.#alpha(cs.backgroundColor);
       if (a < 0.5) continue;
@@ -220,7 +244,7 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
       if (!wideBar && (r.width < 160 || r.height < 60)) continue;
       if (++this.#cleared > 60) return;
       // A site's own picture (Gmail's theme image, hero photos) is never removed: only flat page-colored fills are.
-      if (cs.backgroundImage.includes("url(")) continue;
+      if (cs.backgroundImage !== "none") continue;
       if (C.#isPlayer(el)) continue;
       // A site's own glass (backdrop-filter) is left as the site made it (2026-12-16, Sammy: Folio's changelog bar lost its blur).
       if (cs.backdropFilter && cs.backdropFilter !== "none") continue;
@@ -228,10 +252,11 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
       // A fixed layer the size of the window is the page's backdrop, not a header: frosting it covered everything behind
       // it (2026-12-16, Gmail's picture theme vanished under a dark blur). Clear it like any page background.
       const pageLayer = r.width >= win.innerWidth * 0.8 && r.height >= win.innerHeight * 0.8;
+      C.#remember(el);
       if (!pageLayer && (cs.position === "fixed" || cs.position === "sticky")) {
         // No backdrop-filter: each blurred box became its own compositor layer, ~23 MB over 8 tabs (bench 2026-12-16).
         el.style.setProperty("background-color", `rgba(${base[0]}, ${base[1]}, ${base[2]}, 0.82)`, "important");
-        el.style.setProperty("background-image", "none", "important");
+
       } else C.#clear(el);
       // Google draws its result-card borders as a box-shadow in the PAGE color: invisible on the solid page, a visible
       // outline around every result once the page is glass (2026-12-16). Drop shadows painted in the page color.
@@ -249,6 +274,9 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
   // worst in fullscreen (2026-12-16, YouTube). Anything that holds a <video>, or is fullscreen, is left alone.
   static #isPlayer(el) {
     try {
+      const overlay = 'menu, dialog, [popover], [role="menu"], [role="listbox"], [role="tooltip"], [role="dialog"], [role="alertdialog"], [aria-modal="true"], colab-menu, paper-menu, [class*="dropdown" i], [class*="popover" i], [class*="menu-panel" i]';
+      if (el.closest(overlay) || el.querySelector(':scope > :is(' + overlay + ')')) return true;
+      if (el.matches("img, picture, canvas, svg, video") || el.closest("svg, picture")) return true;
       if (el.localName === "video" || el.matches?.(":fullscreen") || el.closest?.(":fullscreen")) return true;
       // Popups and dialogs keep their own background (2026-12-16, Sammy: Bing's and Google's sign-in popups turned to
       // glass and their text vanished into the page behind). Also a box INSIDE one, and the page-dimming backdrop.
@@ -397,17 +425,9 @@ export class FolioSeeThroughChild extends JSWindowActorChild {
     this.#restoreLight();
     this.#dropBackdrop();
     doc.documentElement?.removeAttribute("data-folio-base");
-    for (const el of doc.querySelectorAll("[data-folio-see]")) {
-      el.removeAttribute("data-folio-see");
-      el.style.removeProperty("backdrop-filter");
-      el.style.removeProperty("background-color");
-      el.style.removeProperty("background-image");
-      el.style.removeProperty("box-shadow");
-    }
+    for (const el of doc.querySelectorAll("[data-folio-see]")) FolioSeeThroughChild.#restoreSurface(el);
     for (const el of [doc.documentElement, doc.body]) {
-      if (!el) continue;
-      el.style.removeProperty("background-color");
-      el.style.removeProperty("background-image");
+      if (el) FolioSeeThroughChild.#restoreSurface(el);
     }
   }
 }

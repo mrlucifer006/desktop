@@ -21,6 +21,8 @@
       :root { accent-color: ${acc}; caret-color: ${acc}; }
       a:link, a:visited { color: ${link} !important; }
       *:focus-visible { outline-color: ${acc} !important; }`,
-    invert: [], ignoreInlineStyle: [], ignoreImageAnalysis: [] });
+    invert: [],
+    ignoreInlineStyle: ["img", "video", "canvas", "picture", "svg", "svg *"],
+    ignoreImageAnalysis: ["*"] });
   this.__disable = () => { try { DarkReader.disable(); } catch (e) {} };
 })();

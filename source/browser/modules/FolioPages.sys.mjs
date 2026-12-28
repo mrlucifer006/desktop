@@ -218,7 +218,8 @@ export const FolioPages = {
     const host = u.hostname;
     let disabled = [];
     try { disabled = JSON.parse(Services.prefs.getStringPref(PREF_HOSTS, "[]")); } catch (e) {}
-    if (SELF_THEMED.includes(host) || disabled.includes(host)) return { mode: "off" };
+    // Amazon product cards combine light images and dark labels in their own layers.
+    if (SELF_THEMED.includes(host) || disabled.includes(host) || /^(?:www\.)?amazon\.in$/.test(host)) return { mode: "off" };
     if (host === "web.whatsapp.com") return { mode: "wa", theme: await this._waTheme() };
     // Google's "unusual traffic" captcha is not a search page: the Google style painted it unreadable (2026-11-27)
     const sorry = /(^|\.)google\./.test(host) && u.pathname.startsWith("/sorry");
