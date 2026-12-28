@@ -368,3 +368,69 @@ function folioPillColor(el, iconUrlOrImg) {
     onLocationChange(wp) { if (wp?.isTopLevel) focusBar(); },
   });
 })();
+
+// Keep the status dot beside Downloads without changing the toolbar theme.
+(function initWarpIndicator() {
+  const { FolioWarp } = ChromeUtils.importESModule("resource:///modules/FolioWarp.sys.mjs");
+  FolioWarp.init();
+  const bar = document.getElementById("nav-bar");
+  if (!bar) {
+    window.addEventListener("DOMContentLoaded", initWarpIndicator, { once: true });
+    return;
+  }
+  const dot = document.createElementNS("http://www.w3.org/1999/xhtml", "span");
+  dot.id = "folio-warp-indicator";
+  dot.setAttribute("role", "status");
+  dot.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;display:none;" +
+    "width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 1px #0004";
+  document.documentElement.append(dot);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let pulse;
+  const update = () => {
+    const anchor = ["folio-side-downloads", "downloads-button", "PanelUI-menu-button"]
+      .map(id => document.getElementById(id))
+      .find(button => button?.getBoundingClientRect().width && getComputedStyle(button).visibility === "visible");
+    const rect = anchor?.getBoundingClientRect();
+    const visible = FolioWarp.state === "Connected" && rect?.width && rect.height &&
+      getComputedStyle(anchor).visibility === "visible";
+    if (!visible) {
+      dot.style.display = "none";
+      pulse?.cancel();
+      pulse = null;
+      return;
+    }
+    const device = FolioWarp.mode === "device";
+    dot.setAttribute("aria-label", "Cloudflare WARP connected · " + (device ? "Entire device" : "Browser only"));
+    Object.assign(dot.style, {
+      display: "block",
+      left: Math.round(rect.left - 10) + "px",
+      top: Math.round(rect.top + rect.height / 2 - 4) + "px",
+      backgroundColor: device ? "#ef4148" : "#ff872c",
+    });
+    if (reduced.matches) {
+      pulse?.cancel();
+      pulse = null;
+    } else if (!pulse) {
+      pulse = dot.animate([{ opacity: 1 }, { opacity: 0.22 }, { opacity: 1 }],
+        { duration: 1800, iterations: Infinity, easing: "ease-in-out" });
+    }
+  };
+  const resize = new ResizeObserver(update);
+  resize.observe(bar);
+  for (const id of ["folio-side-downloads", "downloads-button", "PanelUI-menu-button"]) {
+    const button = document.getElementById(id);
+    if (button) resize.observe(button);
+  }
+  const changes = new MutationObserver(update);
+  changes.observe(bar, { childList: true, subtree: true });
+  reduced.addEventListener("change", update);
+  window.addEventListener("resize", update);
+  Services.obs.addObserver(update, "folio-warp-status");
+  window.addEventListener("unload", () => {
+    resize.disconnect();
+    changes.disconnect();
+    reduced.removeEventListener("change", update);
+    Services.obs.removeObserver(update, "folio-warp-status");
+  }, { once: true });
+  update();
+})();

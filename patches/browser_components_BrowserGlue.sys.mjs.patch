@@ -1,6 +1,20 @@
 --- a/browser/components/BrowserGlue.sys.mjs
 +++ b/browser/components/BrowserGlue.sys.mjs
-@@ -827,13 +827,26 @@
+@@ -414,6 +414,13 @@
+   // runs on startup, before the first command line handler is invoked
+   // (i.e. before the first window is opened)
+   _beforeUIStartup: function BG__beforeUIStartup() {
++    for (const name of ["FolioWarp", "FolioRedirectGuard"]) {
++      try {
++        ChromeUtils.importESModule(`resource:///modules/${name}.sys.mjs`)[name].init();
++      } catch (error) {
++        console.error("Folio startup", name, error);
++      }
++    }
+     lazy.SessionStartup.init();
+ 
+     // check if we're in safe mode
+@@ -827,13 +834,26 @@
      }
      this._windowsWereRestored = true;
  

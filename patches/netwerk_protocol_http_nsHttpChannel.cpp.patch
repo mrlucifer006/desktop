@@ -1,0 +1,16 @@
+--- a/netwerk/protocol/http/nsHttpChannel.cpp
++++ b/netwerk/protocol/http/nsHttpChannel.cpp
+@@ -3999,6 +3999,13 @@
+   if (NS_FAILED(rv)) return rv;
+ 
+   nsCOMPtr<nsIProxyInfo> pi;
++  // A failed WARP proxy must never fall back to a direct connection.
++  nsAutoCString isolationKey;
++  if (NS_SUCCEEDED(mConnectionInfo->ProxyInfo()->GetConnectionIsolationKey(
++          isolationKey)) &&
++      isolationKey.EqualsLiteral("folio-warp")) {
++    return NS_ERROR_PROXY_CONNECTION_REFUSED;
++  }
+   rv = pps->GetFailoverForProxy(mConnectionInfo->ProxyInfo(), mURI, mStatus,
+                                 getter_AddRefs(pi));
+ #ifdef MOZ_PROXY_DIRECT_FAILOVER

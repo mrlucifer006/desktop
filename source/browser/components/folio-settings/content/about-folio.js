@@ -432,6 +432,79 @@ function radioCard(options, get, set) {
   draw();
   return card;
 }
+function redirectCard() {
+  return radioCard([
+    { id: "off", label: "Off", desc: "Turn off extra redirect checks." },
+    { id: "balanced", label: "Balanced", desc: "Block automatic redirects that match ad rules." },
+    { id: "strict", label: "Strict", desc: "Block known ad redirects and unwanted extra tabs. Other redirects open without asking." },
+  ], () => prefs.getStringPref("folio.redirectProtection.level", "strict"),
+  id => prefs.setStringPref("folio.redirectProtection.level", id));
+}
+
+function warpCard() {
+  const { FolioWarp: warp } = ChromeUtils.importESModule("resource:///modules/FolioWarp.sys.mjs");
+  const card = el("div", "body");
+  const status = el("p", "card-desc");
+  status.setAttribute("role", "status");
+  const enable = switchRow({ label: "Enable Cloudflare WARP", get: () => warp.enabled,
+    set: on => change(on, warp.mode) });
+  const kill = switchRow({ label: "Kill switch", get: () => warp.killSwitch,
+    set: on => {
+      prefs.setBoolPref("folio.warp.killSwitch", on);
+      warp.monitor();
+    } });
+  const modes = radioCard([
+    { id: "browser", label: "Browser only", desc: "Use WARP’s local proxy for Folio web traffic." },
+    { id: "device", label: "Entire device", desc: "Use the device tunnel. WARP exclusions still apply." },
+  ], () => warp.mode, mode => {
+    if (warp.enabled) change(true, mode);
+    else prefs.setStringPref("folio.warp.mode", mode);
+  });
+  const retry = el("button", "row-btn", "Retry");
+  retry.addEventListener("click", () => change(true, warp.mode));
+  const help = el("a", "row", "Get Cloudflare WARP");
+  help.href = "https://developers.cloudflare.com/warp-client/get-started/";
+  help.target = "_blank";
+  help.rel = "noopener";
+  function change(on, mode) {
+    const warning = mode === "browser" && on
+      ? "Switching to the local proxy can remove WARP protection from other apps. Continue?"
+      : "Changing this WARP connection can affect other apps on this device. Continue?";
+    if (!SVC.prompt.confirm(window, "Cloudflare WARP", warning)) {
+      queueMicrotask(sync);
+      return;
+    }
+    warp.change(on, mode);
+    queueMicrotask(sync);
+  }
+  function sync() {
+    enable.setAttribute("aria-checked", String(warp.enabled));
+    kill.setAttribute("aria-checked", String(warp.killSwitch));
+    for (const [i, button] of [...modes.children].entries()) {
+      button.setAttribute("aria-checked", String(warp.mode === (i ? "device" : "browser")));
+      button.disabled = warp.busy;
+    }
+    enable.disabled = retry.disabled = warp.busy;
+    status.textContent = [warp.state, warp.message].filter(Boolean).join(" — ");
+    retry.hidden = !warp.enabled || warp.state === "Connected";
+    help.hidden = warp.state !== "Unavailable";
+  }
+  card.append(enable, modes, kill, el("p", "card-desc",
+    "Pause new Folio web requests when a disconnection is detected. Other apps can keep connecting. Calls using WebRTC may bypass WARP."),
+    status, retry, help);
+  const observer = () => {
+    if (card.isConnected) sync();
+    else SVC.obs.removeObserver(observer, "folio-warp-status");
+  };
+  SVC.obs.addObserver(observer, "folio-warp-status");
+  window.addEventListener("unload", () => {
+    try { SVC.obs.removeObserver(observer, "folio-warp-status"); } catch {}
+  }, { once: true });
+  sync();
+  return card;
+}
+
+
 function trackingCard() {
   return radioCard(
     [
@@ -912,6 +985,8 @@ const PANES = [
       prefSwitch("Hide cookie popups", "folio.blocker.cookieNotices", true, "cookie popup banner consent notice gdpr accept reject"),
       { kind: "note", text: "Hides the \"accept cookies\" popup and turns down optional cookies where it can. Your sign-ins stay." },
     ] },
+    { head: "Redirect protection", text: "Choose how Folio handles redirects and unwanted tabs.", custom: redirectCard, search: "ad blocker redirects automatic strict balanced" },
+    { head: "Cloudflare WARP", text: "Use the installed Cloudflare WARP client.", custom: warpCard, search: "cloudflare warp vpn proxy kill switch" },
     { head: "Adult sites", text: "Blocks adult websites. Switching it off takes effect 24 hours later, so a moment's temptation passes first. You can keep it on any time before then.", search: "adult porn nsfw parental block sites temptation", custom: adultCard },
     { head: "What leaves your browser", text: "Folio is set up to send nothing to Mozilla.", custom: privacyCard, search: "privacy telemetry mozilla sync security" },
     { head: "What Folio may download", text: "These are the only things that can reach Mozilla. Turn off either one and Folio stops connecting.", search: "security updates extension updates mozilla blocklist revocation download", rows: [

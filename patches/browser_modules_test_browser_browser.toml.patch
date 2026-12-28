@@ -1,0 +1,9 @@
+--- a/browser/modules/test/browser/browser.toml
++++ b/browser/modules/test/browser/browser.toml
+@@ -5,4 +5,6 @@
+   "telemetry.number_of_site_origin.min_interval=0",
+ ]
++
++["browser_FolioRedirect.js"]
+ 
+ ["browser_BrowserDOMWindow_openURI.js"]

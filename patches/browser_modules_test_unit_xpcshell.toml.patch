@@ -1,0 +1,9 @@
+--- a/browser/modules/test/unit/xpcshell.toml
++++ b/browser/modules/test/unit/xpcshell.toml
+@@ -6,4 +6,6 @@
+ firefox-appdir = "browser"
+ tags = "os_integration"
++
++["test_FolioWarp.js"]
+ 
+ ["test_ContextId_LegacyBackend.js"]

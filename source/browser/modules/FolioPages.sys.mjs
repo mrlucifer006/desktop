@@ -263,6 +263,9 @@ export const FolioPages = {
   async _publicAddress(uri) {
     const pps = Cc["@mozilla.org/network/protocol-proxy-service;1"].getService(Ci.nsIProtocolProxyService);
     const proxy = await new Promise(r => pps.asyncResolve(uri, 0, { onProxyAvailable: (_q, _u, info) => r(info) }));
+    // A local WARP proxy resolves the address remotely. Skip this privileged
+    // fetch when we cannot verify that the destination is public.
+    if (proxy?.connectionIsolationKey === "folio-warp") return false;
     if (proxy && proxy.type !== "direct") return true;
     return new Promise(r => {
       try {

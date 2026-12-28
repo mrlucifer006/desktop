@@ -42,7 +42,7 @@
  
  // If the user has seen the Firefox View feature tour this value reflects
  // the id of the last screen they saw and whether they completed the tour
-@@ -3994,3 +3998,332 @@
+@@ -3994,3 +3998,336 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -332,6 +332,10 @@
 +
 +// Folio's built-in ad blocker (FolioBlocker.sys.mjs, 2026-11-24): uBlock's default lists fed to Firefox's own
 +// native filter engine (content classifier). Off until it also hides ad boxes and handles YouTube (uBlock covers those).
++pref("folio.warp.enabled", false);
++pref("folio.warp.mode", "browser");
++pref("folio.warp.killSwitch", true);
++pref("folio.redirectProtection.level", "strict");
 +pref("folio.blocker.enabled", true);   // on by default since 2026-11-27 (replaces the bundled uBlock)
 +pref("folio.blocker.updateDays", 4);
 +// 2026-12-05: hide cookie-consent popups (EasyList Cookie Notices + uBlock's cookie list, cosmetic/scriptlet rules in the

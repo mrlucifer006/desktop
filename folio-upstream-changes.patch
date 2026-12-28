@@ -128,7 +128,7 @@
  
  // If the user has seen the Firefox View feature tour this value reflects
  // the id of the last screen they saw and whether they completed the tour
-@@ -3994,3 +3998,332 @@
+@@ -3994,3 +3998,336 @@
  #ifdef XP_MACOSX
    pref("browser.macAppMenu.setAsDefaultShown", false);
  #endif
@@ -418,6 +418,10 @@
 +
 +// Folio's built-in ad blocker (FolioBlocker.sys.mjs, 2026-11-24): uBlock's default lists fed to Firefox's own
 +// native filter engine (content classifier). Off until it also hides ad boxes and handles YouTube (uBlock covers those).
++pref("folio.warp.enabled", false);
++pref("folio.warp.mode", "browser");
++pref("folio.warp.killSwitch", true);
++pref("folio.redirectProtection.level", "strict");
 +pref("folio.blocker.enabled", true);   // on by default since 2026-11-27 (replaces the bundled uBlock)
 +pref("folio.blocker.updateDays", 4);
 +// 2026-12-05: hide cookie-consent popups (EasyList Cookie Notices + uBlock's cookie list, cosmetic/scriptlet rules in the
@@ -830,7 +834,21 @@
    }
 --- a/browser/components/BrowserGlue.sys.mjs
 +++ b/browser/components/BrowserGlue.sys.mjs
-@@ -827,13 +827,26 @@
+@@ -414,6 +414,13 @@
+   // runs on startup, before the first command line handler is invoked
+   // (i.e. before the first window is opened)
+   _beforeUIStartup: function BG__beforeUIStartup() {
++    for (const name of ["FolioWarp", "FolioRedirectGuard"]) {
++      try {
++        ChromeUtils.importESModule(`resource:///modules/${name}.sys.mjs`)[name].init();
++      } catch (error) {
++        console.error("Folio startup", name, error);
++      }
++    }
+     lazy.SessionStartup.init();
+ 
+     // check if we're in safe mode
+@@ -827,13 +834,26 @@
      }
      this._windowsWereRestored = true;
  
@@ -1487,7 +1505,7 @@
  const kHomePageIgnoreListId = "homepage-urls";
 --- a/browser/modules/moz.build
 +++ b/browser/modules/moz.build
-@@ -129,6 +129,27 @@
+@@ -129,6 +129,32 @@
      "FaviconLoader.sys.mjs",
      "FilterAdult.sys.mjs",
      "FirefoxBridgeExtensionUtils.sys.mjs",
@@ -1506,10 +1524,15 @@
 +    "FolioPages.sys.mjs",
 +    "FolioPagesChild.sys.mjs",
 +    "FolioPagesParent.sys.mjs",
++    "FolioRedirectClickChild.sys.mjs",
++    "FolioRedirectClickParent.sys.mjs",
++    "FolioRedirectGuard.sys.mjs",
 +    "FolioSeeThroughChild.sys.mjs",
 +    "FolioSeeThroughParent.sys.mjs",
 +    "FolioTypingChild.sys.mjs",
 +    "FolioTypingParent.sys.mjs",
++    "FolioWarp.sys.mjs",
++    "FolioWarpClient.sys.mjs",
 +    "FolioZenChild.sys.mjs",
 +    "FolioZenParent.sys.mjs",
      "HomePage.sys.mjs",
@@ -7375,3 +7398,37 @@
    // On Windows, to get working console arrangements so help/version/etc
    // print something, we need to initialize the native app support.
    nsresult rv = NS_CreateNativeAppSupport(getter_AddRefs(mNativeApp));
+--- a/netwerk/protocol/http/nsHttpChannel.cpp
++++ b/netwerk/protocol/http/nsHttpChannel.cpp
+@@ -3999,6 +3999,13 @@
+   if (NS_FAILED(rv)) return rv;
+ 
+   nsCOMPtr<nsIProxyInfo> pi;
++  // A failed WARP proxy must never fall back to a direct connection.
++  nsAutoCString isolationKey;
++  if (NS_SUCCEEDED(mConnectionInfo->ProxyInfo()->GetConnectionIsolationKey(
++          isolationKey)) &&
++      isolationKey.EqualsLiteral("folio-warp")) {
++    return NS_ERROR_PROXY_CONNECTION_REFUSED;
++  }
+   rv = pps->GetFailoverForProxy(mConnectionInfo->ProxyInfo(), mURI, mStatus,
+                                 getter_AddRefs(pi));
+ #ifdef MOZ_PROXY_DIRECT_FAILOVER
+--- a/browser/modules/test/unit/xpcshell.toml
++++ b/browser/modules/test/unit/xpcshell.toml
+@@ -6,4 +6,6 @@
+ firefox-appdir = "browser"
+ tags = "os_integration"
++
++["test_FolioWarp.js"]
+ 
+ ["test_ContextId_LegacyBackend.js"]
+--- a/browser/modules/test/browser/browser.toml
++++ b/browser/modules/test/browser/browser.toml
+@@ -5,4 +5,6 @@
+   "telemetry.number_of_site_origin.min_interval=0",
+ ]
++
++["browser_FolioRedirect.js"]
+ 
+ ["browser_BrowserDOMWindow_openURI.js"]
